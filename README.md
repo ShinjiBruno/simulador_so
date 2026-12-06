@@ -81,6 +81,111 @@
 
 ---
 
+## Projeto B - tarefas aperiódicas/esporádicas e servidores
+>Anotações durante o dev
+
+- **tarefas aperiódicas**: `periodo = 0`. São ativadas uma única vez, no
+  instante de ingresso, e não possuem intervalo mínimo entre ativações;
+- **tarefas esporádicas**: `periodo < 0`. O valor absoluto do período é o
+  intervalo mínimo entre duas ativações consecutivas. As ativações são
+  informadas em `lista_eventos`, em tempos **relativos ao ingresso** da tarefa:
+  `0,4,9,15` significa que, para uma tarefa criada em t=10, as ativações
+  ocorrerão em t=10, 14, 19 e 25. A leitura do arquivo verifica se a diferença
+  entre duas ativações consecutivas é maior ou igual ao intervalo mínimo;
+- **servidores**: tarefas periódicas identificadas pelo prefixo do ID:
+  - `BSxx` - Background Server;
+  - `PSxx` - Polling Server;
+  - `DSxx` - Deferrable Server;
+  - `SSxx` - Sporadic Server.
+
+Todos os tipos de servidor recebem a carga aperiódica/esporádica de uma fila
+global. Quando um servidor é escalonado, ele retira a tarefa mais prioritária
+da fila (política EDF para o algoritmo EDF e FIFO para RM/FCFS) e a executa
+usando a sua prioridade e a sua capacidade, tornando-a inacessível aos demais
+servidores até terminar ou até a capacidade se esgotar.
+
+### Semântica dos servidores
+
+- **BS (Background)**: não reserva capacidade. Executa a carga aperiódica
+  apenas quando nenhuma tarefa periódica ou outro servidor está pronto (menor
+  prioridade do sistema).
+- **PS (Polling)**: capacidade `C = duracao` restaurada no início de cada
+  período `P = periodo`. Se não houver carga pendente quando o servidor seria
+  executado, a capacidade restante é perdida e ele só volta no próximo
+  período. A carga que chega depois também só é atendida no próximo período.
+- **DS (Deferrable)**: capacidade `C` restaurada no início de cada período e
+  **preservada** enquanto não for usada. A carga que chega no meio do período
+  pode ser atendida imediatamente, até a capacidade acabar.
+- **SS (Sporadic)**: capacidade `C` preservada e reabastecida por intervalos
+  ativos. O consumo de um intervalo ativo que começou em `t` é reposto em
+  `t + P` (ou imediatamente, se esse instante já passou). O reabastecimento é
+  mostrado no Gantt por uma cruz verde na linha do servidor.
+
+O campo `duracao` de um servidor representa a sua capacidade `C`; `periodo`
+representa `P`; `prazo` é usado na atribuição de prioridades do EDF. Servidores
+devem ter `periodo > 0` e `duracao <= periodo`. Os servidores não estão sujeitos
+ao limite de 10 ativações das tarefas periódicas: eles permanecem disponíveis
+até que toda a carga aperiódica/esporádica e as tarefas periódicas terminem.
+
+Exemplo (`test/caso-teste-rt-b-exemplo.txt`):
+
+```
+RM;2;1
+t01;0000FF;00;02;10;10;
+sS1;000055;0;2;10;10;
+Ps02;005500;5;3;15;15;
+A01;000099;3;1;0;3;
+15;009999;0;2;-10;5;0,11,21,47
+```
+
+Nesse exemplo, `sS1` é um servidor SS (C=2, P=10), `Ps02` é um servidor PS
+(C=3, P=15), `A01` é aperiódica e `15` é esporádica (intervalo mínimo 10, com
+ativações relativas 0, 11, 21 e 47).
+
+### Teste de escalabilidade
+
+Antes de qualquer tarefa ser aceita, `escalonabilidade_avaliar()` verifica:
+
+1. a utilização da carga periódica mais os servidores (exceto BS) contra o
+   limite do algoritmo - `n(2^(1/n)-1)` para RM e `1` para EDF, multiplicado
+   pela quantidade de CPUs;
+2. a demanda das tarefas esporádicas (`C / intervalo_minimo`) contra a
+   capacidade total reservada pelos servidores e, adicionalmente, a demanda
+   total das ocorrências informadas no cenário contra essa capacidade;
+3. a existência de pelo menos um servidor para atender tarefas
+   aperiódicas/esporádicas.
+
+Tarefas que não passam são rejeitadas com o motivo indicado no console e não
+entram na simulação. O comando `teste` do modo debug executa o mesmo teste
+sobre o estado atual sem alterar a simulação; após qualquer `modificar`, o teste
+é executado novamente e o usuário é avisado caso a alteração torne o sistema
+não escalonável.
+
+### Visualizaçao
+
+No Gantt:
+
+- tarefas periódicas executando usam preenchimento sólido com a cor da tarefa;
+- servidores executando usam a cor do servidor com **hachura diagonal**;
+- tarefas aperiódicas/esporádicas executando usam a cor da tarefa com
+  **linhas claras** e **borda tracejada**;
+- a legenda do gráfico mostra todos esses elementos, além das chegadas,
+  términos, prazos perdidos, sorteios, desligamentos de CPU, preempções por
+  quantum e reabastecimentos do SS.
+
+### Compilação e execução
+
+```bash
+make
+./build/simulador -c test/caso-teste-rt-b-exemplo.txt  #completa
+./build/simulador -d test/caso-teste-rt-b-exemplo.txt  #debug
+```
+
+No modo passo a passo, além dos comandos já existentes (`n`, `p`, `s`, `i`,
+`m`, `g`, `q`), `teste` para visualizar o teste de escalabilidade. O campo
+`capacidade` de um servidor também pode ser alterado com `modificar`.
+---
+
 Aluno: Bruno Yamamoto
 
 Repo: https://github.com/ShinjiBruno/simulador_so

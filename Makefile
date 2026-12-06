@@ -6,12 +6,17 @@ TARGET = build/simulador
 # (ex.: task.h) também forcem a recompilação dos .c que os incluem.
 CC = gcc
 CFLAGS = -Wall -Wextra -g -Iinclude -MMD -MP
+# -lm e necessario para pow() em sistemas onde a libm nao e ligada por padrao.
+LDLIBS = -lm
 
-# Encontra automaticamente todos os arquivos .c dentro da pasta src/
+# Encontra automaticamente todos os arquivos .c dentro de src/ e das
+# bibliotecas internas em lib/ (ex.: lib/queue/queue.c).
 SOURCES = $(wildcard src/*.c)
+LIB_SOURCES = $(wildcard lib/*/*.c)
 
-# Substitui o caminho src/%.c por build/%.o para gerar os objetos
-OBJECTS = $(patsubst src/%.c, build/%.o, $(SOURCES))
+# Substitui os caminhos .c por .o em build/ para gerar os objetos
+OBJECTS = $(patsubst src/%.c, build/%.o, $(SOURCES)) \
+          $(patsubst lib/%.c, build/lib/%.o, $(LIB_SOURCES))
 
 # Arquivos .d de dependências (um por .o)
 DEPS = $(OBJECTS:.o=.d)
@@ -25,10 +30,16 @@ prepare:
 
 # Linkagem: junta todos os arquivos .o para criar o executável
 $(TARGET): $(OBJECTS)
-	$(CC) $(CFLAGS) -o $@ $^
+	$(CC) $(CFLAGS) -o $@ $^ $(LDLIBS)
 
 # Compilação: transforma cada arquivo .c em um .o correspondente
 build/%.o: src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+# Compilação das bibliotecas internas (lib/queue, etc.)
+build/lib/%.o: lib/%.c
+	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 # Inclui as regras de dependência geradas automaticamente (se existirem)
