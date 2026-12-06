@@ -10,22 +10,23 @@
 #define MAX_TICKS 100000
 
 typedef enum {
-    MODO_COMPLETO = 0, 
-    MODO_DEBUG    = 1  
+    MODO_COMPLETO = 0,
+    MODO_DEBUG    = 1
 } ModoExecucao;
 
 typedef struct {
     TaskControlBlock tcb;
 } SnapshotTarefa;
 
-// snapshot do estado global em um tick 
+// snapshot do estado global em um tick
 typedef struct {
     int             tick;
     int             qtde_tarefas;
-    QueueNode*      prontos;     
-    SnapshotTarefa *snapshots;   // vetor com qtde_tarefas entradas 
-    int            *cpu_tarefa;  // tarefa em cada CPU no instante  
-    int            *cpu_ligada;  // 1 se a CPU esta ligada          
+    int             qtde_eventos; // eventos registrados ate o snapshot
+    QueueNode*      prontos;
+    SnapshotTarefa *snapshots;   // vetor com qtde_tarefas entradas
+    int            *cpu_tarefa;  // tarefa em cada CPU no instante
+    int            *cpu_ligada;  // 1 se a CPU esta ligada
 } SnapshotSistema;
 
 // estado completo do simulador
@@ -35,14 +36,21 @@ typedef struct {
     // tarefas em execucao de simulacao
     TaskControlBlock *tarefas;
     int               qtde_tarefas;
-    //fila de prontos
-    QueueNode*      prontos;    
+
+    /*
+     * Fila global de tarefas aperiodicas/esporadicas prontas para execucao
+     * (requisito 2.2 do projeto B). Os elementos guardam o INDICE da tarefa
+     * no vetor `tarefas` (codificado como (indice+1) para nunca ser NULL).
+     * Tarefas periodicas e servidores NAO usam esta fila: elas participam
+     * diretamente do escalonamento.
+     */
+    QueueNode*      prontos;
 
     int *cpu_tarefa;  // indice da tarefa em cada CPU (-1 = livre)
     int *cpu_ligada;  // 1 = ligada, 0 = desligada
     int *cpu_desligada_desde; // tick em que foi desligada (-1)
 
-    // relogio global 
+    // relogio global
     int tick;
 
     int acabou;

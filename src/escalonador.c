@@ -11,6 +11,10 @@ static int esta_executando(int i, const int* cpu_tarefa, int qtde_cpus) {
     return 0;
 }
 
+static int eh_background(const TaskControlBlock* t) {
+    return t->servidor == SERV_BACKGROUND;
+}
+
 static int desempate_prioridade(const TaskControlBlock* a,
                               const TaskControlBlock* b) {
     //criterios de desempate em ordme
@@ -35,6 +39,10 @@ int escalona(OperacoesEscalonador operacao, TaskControlBlock* tarefas, int n, in
 
     for (int i = 0; i < n; i++) {
         if (tarefas[i].estado != TASK_PRONTO) continue;
+
+        if (tarefas[i].servidor == SERV_NENHUM &&
+            tarefas[i].tipo != TIPO_PERIODICA) continue;
+
         if (melhor == -1) {
             melhor = i;
             continue;
@@ -69,16 +77,29 @@ int escalona(OperacoesEscalonador operacao, TaskControlBlock* tarefas, int n, in
 }
 
 int compara_prioridadeRM(const TaskControlBlock* a, const TaskControlBlock* b){
+    if (eh_background(a) || eh_background(b)) {
+        if (eh_background(a) && eh_background(b)) return -1;
+        return !eh_background(a);
+    }
     if(a->periodo == b->periodo) return -1;
     return (a->periodo < b->periodo) ;
 }
 
 int compara_prioridadeEDF(const TaskControlBlock* a, const TaskControlBlock* b){
+    if (eh_background(a) || eh_background(b)) {
+        if (eh_background(a) && eh_background(b)) return -1;
+        return !eh_background(a);
+    }
     if(a->deadline_abs == b->deadline_abs) return -1;
     return (a->deadline_abs < b->deadline_abs);
 }
 
 int compara_prioridadeFCFS(const TaskControlBlock* a, const TaskControlBlock* b){
+    // O Background Server sempre tem a menor prioridade, inclusive no FCFS.
+    if (eh_background(a) || eh_background(b)) {
+        if (eh_background(a) && eh_background(b)) return -1;
+        return !eh_background(a);
+    }
     // FCFS ordena por quem entrou primeiro na fila de prontos. O campo
     // tempo_fila e atualizado a cada (re)colocacao na fila, inclusive na
     // preempcao por quantum, o que transforma o FCFS em Round-Robin quando o

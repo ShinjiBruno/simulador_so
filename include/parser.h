@@ -6,7 +6,7 @@
 #define MAX_PARAMETROS_GERAIS 3
 #define MAX_PARAMETROS_TAREFA 7
 
-#define MAX_LINHA 4096   //tamanho maximo de uma linha do arquivo
+#define MAX_LINHA 32768  //tamanho maximo de uma linha (listas de ocorrencias longas)
 #define MAX_TAREFAS 1024 //limite maximo de tarefas suportadas
 
 // Parametros gerais 
