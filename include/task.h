@@ -2,11 +2,6 @@
 #define TASK_H
 
 /*
- * ---------------------------------------------------------------------------
- * Projeto B - modelo de tarefas
- * ---------------------------------------------------------------------------
- * Alem das tarefas periodicas (projeto A), o projeto B suporta:
- *
  *   - tarefas aperiodicas : periodo == 0. Sao ativadas uma unica vez, no
  *                           instante de ingresso, e nao possuem restricao de
  *                           intervalo minimo entre ativacoes;
@@ -55,6 +50,43 @@ typedef enum {
     TIPO_APERIODICA = 1,
     TIPO_ESPORADICA = 2
 } TipoTarefa;
+
+/*
+ * acoes de sincronizacao/bloqueio informadas em `lista_eventos` das tarefas
+ * periodicas e aperiodicas (objetivos 2 e 3; requisitos 3.1 e 3.3.5 do
+ * projeto A). O instante de cada acao e relativo ao tempo de CPU ja
+ * executado na ativacao corrente (campo `corrido`), pois e a execucao da
+ * tarefa que "chega" ao ponto do codigo que pede o mutex, faz E/S etc.
+ */
+typedef enum {
+    ACAO_LOCK   = 0, // Lm@t   : solicita o mutex m
+    ACAO_UNLOCK = 1, // Um@t   : libera o mutex m
+    ACAO_IO     = 2, // IO@t:d : operacao de E/S que suspende a tarefa por d ticks
+    ACAO_ENVIA  = 3, // Sc@t   : envia uma mensagem pelo canal c
+    ACAO_RECEBE = 4  // Rc@t   : recebe uma mensagem do canal c (bloqueia se vazio)
+} TipoAcao;
+
+typedef struct {
+    TipoAcao tipo;
+    int      recurso;  // mutex ou canal (-1 para E/S)
+    int      instante; // tempo de CPU da ativacao em que a acao ocorre
+    int      duracao;  // duracao da E/S (somente ACAO_IO)
+} AcaoTarefa;
+
+// Motivo pelo qual uma tarefa esta em TASK_BLOQUEADO.
+typedef enum {
+    BLOQ_NENHUM = 0,
+    BLOQ_MANUAL = 1, // bloqueada pelo usuario no modo debug
+    BLOQ_MUTEX  = 2, // aguardando mutex ocupado
+    BLOQ_IO     = 3, // aguardando o fim de uma E/S
+    BLOQ_RECEBE = 4  // aguardando mensagem em um canal vazio
+} MotivoBloqueio;
+
+// Quantidade de mutexes/canais distintos (ids 0..MAX_RECURSOS-1).
+#define MAX_RECURSOS 64
+
+// Valor de `ultimo_tick_exec` para quem nunca executou.
+#define TICK_NUNCA (-2)
 
 // Tipo de servidor. SERV_NENHUM indica uma tarefa comum.
 typedef enum {
@@ -122,6 +154,26 @@ typedef struct {
     int     ss_rep_tick[MAX_REABASTECIMENTOS]; // instantes de reabastecimento
     int     ss_rep_qtd[MAX_REABASTECIMENTOS];  // quantidade a reabastecer
     int     qtde_ss_rep;
+
+    // ----- eventos de sincronizacao (lista_eventos) ---------------------
+    // O vetor de acoes nao muda durante a simulacao (os snapshots apenas
+    // compartilham o ponteiro), igual a lista de ocorrencias.
+    AcaoTarefa    *acoes;         // ordenadas por instante
+    int            qtde_acoes;
+    int            prox_acao;     // proxima acao da ativacao corrente
+    MotivoBloqueio bloq_motivo;   // por que esta em TASK_BLOQUEADO
+    int            bloq_recurso;  // mutex/canal aguardado (-1)
+    int            bloq_ate;      // tick em que a E/S termina
+    int            bloq_desde;    // tick em que bloqueou (ordem FIFO de espera)
+
+    // ----- apoio ao escalonador ------------------------------------------
+    // Ultimo tick em que a entidade executou: usado no criterio (1) de
+    // desempate (quem executava imediatamente antes do escalonamento).
+    int     ultimo_tick_exec;
+    // CPU em que o quantum expirou no tick anterior (-1 = nao expirou). O
+    // evento EVT_QUANTUM so e registrado se a entidade realmente perder a
+    // CPU; se ela continuar sozinha na mesma CPU nao houve preempcao.
+    int     quantum_expirou_cpu;
 
 } TaskControlBlock;
 

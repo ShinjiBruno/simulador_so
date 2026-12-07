@@ -1,6 +1,7 @@
 #ifndef GANTT_H
 #define GANTT_H
 
+#include <stdio.h>
 #include "simulador.h"
 
 /*
@@ -18,5 +19,12 @@
  *   0 em caso de sucesso; valor diferente de zero em caso de erro.
  */
 int gantt_exportar_svg(const Simulador* sim, const char* caminho);
+
+/*
+ * Mostra na tela um Gantt textual com o estado atual do historico (usado a
+ * cada passo do modo debug, requisito 2.3 do projeto A). Para caber no
+ * terminal, exibe apenas os ultimos `janela` ticks (o SVG contem tudo).
+ */
+void gantt_imprimir_console(const Simulador* sim, FILE* out, int janela);
 
 #endif

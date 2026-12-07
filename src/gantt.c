@@ -84,6 +84,17 @@ static double largura_tick(int max_tick) {
     return 2.0;
 }
 
+/*
+ * Estado da CPU `c` em uma fatia do historico. Retorna a tarefa executando
+ * (-1 se nenhuma) e em *desl: 1 = desligada, 0 = ligada, -1 = a CPU nao
+ * existia nessa fatia (quantidade de CPUs alterada no debug).
+ */
+static int cpu_na_fatia(const SnapshotSistema* s, int c, int* desl) {
+    if (c >= s->geral.qtde_cpus) { *desl = -1; return -1; }
+    *desl = (s->cpu_ligada[c] == 0);
+    return *desl ? -1 : s->cpu_tarefa[c];
+}
+
 /* Posicao X do inicio do tick `t`. */
 static double x_tick(int t, double x0, double cw) {
     return x0 + t * cw;
@@ -179,6 +190,21 @@ static void desenhar_defs(FILE* f) {
         "      <line x1=\"0\" y1=\"3\" x2=\"6\" y2=\"3\" stroke=\"#ffffff\" stroke-width=\"1.2\" stroke-opacity=\"0.85\"/>\n"
         "    </pattern>\n"
         "  </defs>\n");
+}
+
+/*
+ * Rotulo pequeno (ex.: "L1", "IO") usado nos eventos de sincronizacao.
+ * `cheio` = fundo na cor do evento com texto branco; senao, contorno.
+ */
+static void desenhar_rotulo(FILE* f, double x, double y, const char* txt,
+                            int cheio, const char* cor) {
+    double w = 6.5 * (double)strlen(txt) + 4.0;
+    fprintf(f,
+        "  <rect x=\"%.1f\" y=\"%.1f\" width=\"%.1f\" height=\"11\" rx=\"2\" fill=\"%s\" stroke=\"%s\" stroke-width=\"1\"/>\n",
+        x, y, w, cheio ? cor : "#ffffff", cor);
+    fprintf(f,
+        "  <text x=\"%.1f\" y=\"%.1f\" font-size=\"9\" font-weight=\"bold\" fill=\"%s\">%s</text>\n",
+        x + 2, y + 9, cheio ? "#ffffff" : cor, txt);
 }
 
 /* Desenha a legenda explicando todos os elementos graficos usados no grafico. */
@@ -306,6 +332,29 @@ static void desenhar_legenda(FILE* f, double x0) {
         x + 2, y6, x + 12, y6);
     fprintf(f, "  <text x=\"%.1f\" y=\"%.1f\" font-size=\"12\">Reabastecimento do SS</text>\n",
         x + s + 8, ty);
+
+    /* linhas 7 e 8: eventos de sincronizacao --------------------------- */
+    double y7 = 162.0, y8 = 182.0;
+    x = x0;
+    desenhar_rotulo(f, x, y7 - 9, "L1", 1, "#6a1b9a");
+    fprintf(f, "  <text x=\"%.1f\" y=\"%.1f\" font-size=\"12\">Obteve mutex 1 (lock)</text>\n", x + 24, y7 + 1);
+    x += 230;
+    desenhar_rotulo(f, x, y7 - 9, "U1", 0, "#6a1b9a");
+    fprintf(f, "  <text x=\"%.1f\" y=\"%.1f\" font-size=\"12\">Liberou mutex 1 (unlock)</text>\n", x + 24, y7 + 1);
+    x += 270;
+    desenhar_rotulo(f, x, y7 - 9, "IO", 1, "#795548");
+    fprintf(f, "  <text x=\"%.1f\" y=\"%.1f\" font-size=\"12\">Inicio de E/S</text>\n", x + 24, y7 + 1);
+
+    x = x0;
+    desenhar_rotulo(f, x, y8 - 9, "S0", 1, "#00796b");
+    fprintf(f, "  <text x=\"%.1f\" y=\"%.1f\" font-size=\"12\">Enviou msg (canal 0)</text>\n", x + 24, y8 + 1);
+    x += 230;
+    desenhar_rotulo(f, x, y8 - 9, "R0", 0, "#00796b");
+    fprintf(f, "  <text x=\"%.1f\" y=\"%.1f\" font-size=\"12\">Recebeu msg (canal 0)</text>\n", x + 24, y8 + 1);
+    x += 270;
+    fprintf(f, "  <rect x=\"%.1f\" y=\"%.1f\" width=\"8\" height=\"8\" fill=\"#000000\"/>\n", x + 2, y8 - 7);
+    fprintf(f, "  <rect x=\"%.1f\" y=\"%.1f\" width=\"8\" height=\"8\" fill=\"#ffffff\" stroke=\"#000000\" stroke-width=\"1.2\"/>\n", x + 14, y8 - 7);
+    fprintf(f, "  <text x=\"%.1f\" y=\"%.1f\" font-size=\"12\">Suspensao / retorno a fila</text>\n", x + 30, y8 + 1);
 }
 
 /*
@@ -379,6 +428,42 @@ static void desenhar_eventos(FILE* f, const Simulador* sim, const int* linha,
                     "  <line x1=\"%.1f\" y1=\"%.1f\" x2=\"%.1f\" y2=\"%.1f\" stroke=\"#ef6c00\" stroke-width=\"3\"/>\n",
                     cx, ytop, cx, ybot);
                 break;
+            /*
+             * Eventos de sincronizacao: rotulos com o id do recurso. Mutex no
+             * topo da linha, E/S no meio e mensagens embaixo, para reduzir
+             * sobreposicao quando varios ocorrem no mesmo instante.
+             */
+            case EVT_MUTEX_LOCK:
+            case EVT_MUTEX_UNLOCK: {
+                char txt[16];
+                snprintf(txt, sizeof(txt), "%c%d",
+                         ev.tipo == EVT_MUTEX_LOCK ? 'L' : 'U', ev.recurso);
+                desenhar_rotulo(f, cx + 1, ytop + 1, txt,
+                                ev.tipo == EVT_MUTEX_LOCK, "#6a1b9a");
+                break;
+            }
+            case EVT_IO:
+                desenhar_rotulo(f, cx + 1, yc - 5.5, "IO", 1, "#795548");
+                break;
+            case EVT_ENVIO:
+            case EVT_RECEBIMENTO: {
+                char txt[16];
+                snprintf(txt, sizeof(txt), "%c%d",
+                         ev.tipo == EVT_ENVIO ? 'S' : 'R', ev.recurso);
+                desenhar_rotulo(f, cx + 1, ybot - 12, txt,
+                                ev.tipo == EVT_ENVIO, "#00796b");
+                break;
+            }
+            case EVT_BLOQUEIO: /* quadrado preto: tarefa suspensa */
+                fprintf(f,
+                    "  <rect x=\"%.1f\" y=\"%.1f\" width=\"8\" height=\"8\" fill=\"#000000\" stroke=\"#ffffff\" stroke-width=\"1\"/>\n",
+                    cx - 9, yc - 4);
+                break;
+            case EVT_DESBLOQUEIO: /* quadrado branco: voltou para a fila */
+                fprintf(f,
+                    "  <rect x=\"%.1f\" y=\"%.1f\" width=\"8\" height=\"8\" fill=\"#ffffff\" stroke=\"#000000\" stroke-width=\"1.2\"/>\n",
+                    cx - 9, yc - 4);
+                break;
             default:
                 break;
         }
@@ -418,7 +503,7 @@ int gantt_exportar_svg(const Simulador* sim, const char* caminho) {
     double chart_w = max_tick * cw;
     double row_h = 26.0;               /* altura de uma linha de tarefa */
     double cpu_h = 14.0;               /* altura de uma linha de CPU */
-    double cpu_top = 185.0;            /* topo da faixa de CPUs (apos a legenda) */
+    double cpu_top = 205.0;            /* topo da faixa de CPUs (apos a legenda) */
     double task_gap = 10.0;
     double task_top = cpu_top + ncpu * cpu_h + task_gap;
     double task_bottom = task_top + nt * row_h;
@@ -477,13 +562,13 @@ int gantt_exportar_svg(const Simulador* sim, const char* caminho) {
         if (max_tick > 0) {
             int h = 0;
             while (h < nsnap) {
-                int desl = (sim->historico[h]->cpu_ligada[c] == 0);
-                int task = desl ? -1 : sim->historico[h]->cpu_tarefa[c];
+                int desl;
+                int task = cpu_na_fatia(sim->historico[h], c, &desl);
                 int fim = h + 1;
 
                 while (fim < nsnap) {
-                    int d2 = (sim->historico[fim]->cpu_ligada[c] == 0);
-                    int t2 = d2 ? -1 : sim->historico[fim]->cpu_tarefa[c];
+                    int d2;
+                    int t2 = cpu_na_fatia(sim->historico[fim], c, &d2);
                     if (d2 != desl) break;
                     if (!desl && t2 != task) break;
                     fim++;
@@ -492,11 +577,11 @@ int gantt_exportar_svg(const Simulador* sim, const char* caminho) {
                 double rx = x_tick(h, x0, cw);
                 double rw = (fim - h) * cw;
 
-                if (desl) {
+                if (desl == 1) {
                     fprintf(f,
                         "  <rect x=\"%.1f\" y=\"%.1f\" width=\"%.1f\" height=\"%.1f\" fill=\"url(#patDesligado)\"/>\n",
                         rx, y, rw, cpu_h);
-                } else if (task >= 0 && task < nt) {
+                } else if (task >= 0 && task < sim->historico[h]->qtde_tarefas) {
                     cor_css(sim->historico[h]->snapshots[task].tcb.cor, css);
                     fprintf(f,
                         "  <rect x=\"%.1f\" y=\"%.1f\" width=\"%.1f\" height=\"%.1f\" fill=\"%s\" fill-opacity=\"0.90\"/>\n",
@@ -522,10 +607,13 @@ int gantt_exportar_svg(const Simulador* sim, const char* caminho) {
         if (max_tick > 0) {
             int h = 0;
             while (h < nsnap) {
+                /* tarefas incluidas no debug nao existem em fatias antigas */
+                if (i >= sim->historico[h]->qtde_tarefas) { h++; continue; }
                 EstadoTarefa est = sim->historico[h]->snapshots[i].tcb.estado;
                 int cpu = sim->historico[h]->snapshots[i].tcb.cpu;
                 int fim = h + 1;
                 while (fim < nsnap &&
+                       i < sim->historico[fim]->qtde_tarefas &&
                        sim->historico[fim]->snapshots[i].tcb.estado == est &&
                        sim->historico[fim]->snapshots[i].tcb.cpu == cpu)
                     fim++;
@@ -620,4 +708,116 @@ int gantt_exportar_svg(const Simulador* sim, const char* caminho) {
     fclose(f);
     free(linha);
     return 0;
+}
+/* Nome curto de um evento para a listagem textual. */
+static const char* nome_evento(TipoEvento t) {
+    switch (t) {
+        case EVT_CHEGADA:         return "chegada";
+        case EVT_FIM:             return "termino";
+        case EVT_DEADLINE:        return "PRAZO PERDIDO";
+        case EVT_SORTEIO:         return "sorteio";
+        case EVT_DESLIGA:         return "CPU desligada";
+        case EVT_QUANTUM:         return "fim do quantum";
+        case EVT_REABASTECIMENTO: return "reabastecimento SS";
+        case EVT_MUTEX_LOCK:      return "lock mutex";
+        case EVT_MUTEX_UNLOCK:    return "unlock mutex";
+        case EVT_IO:              return "inicio E/S";
+        case EVT_ENVIO:           return "envio canal";
+        case EVT_RECEBIMENTO:     return "recebimento canal";
+        case EVT_BLOQUEIO:        return "suspensa";
+        case EVT_DESBLOQUEIO:     return "pronta novamente";
+    }
+    return "?";
+}
+
+/*
+ * Gantt textual: uma coluna por tick e uma linha por CPU/tarefa (ID menor
+ * mais perto do eixo X, como no SVG). Simbolos: digito = executando nessa
+ * CPU, '.' = pronta, '#' = suspensa, 'x' = CPU desligada, '=' = CPU ocupada.
+ */
+void gantt_imprimir_console(const Simulador* sim, FILE* out, int janela) {
+    int nt = sim->qtde_tarefas;
+    int fim = sim->qtde_historico;
+    if (fim > sim->tick) fim = sim->tick;
+    int ini = (janela > 0 && fim > janela) ? fim - janela : 0;
+
+    int larg = 6;
+    for (int i = 0; i < nt; i++) {
+        int len = (int)strlen(sim->tarefas[i].nome);
+        if (len > larg) larg = len;
+    }
+
+    fprintf(out, "\n--- Gantt (ticks %d..%d) ---  digito=executando na CPU  "
+                 ".=pronta  #=suspensa  x=CPU desligada  ==CPU ocupada\n",
+            ini, fim > 0 ? fim - 1 : 0);
+
+    for (int c = 0; c < sim->cfg->geral.qtde_cpus; c++) {
+        fprintf(out, "%*s%d |", larg - 1, "CPU", c);
+        for (int h = ini; h < fim; h++) {
+            int desl;
+            int task = cpu_na_fatia(sim->historico[h], c, &desl);
+            fputc(desl == 1 ? 'x' : (task >= 0 ? '=' : ' '), out);
+        }
+        fputs("|\n", out);
+    }
+
+    int* linha = (int*)malloc((nt > 0 ? nt : 1) * sizeof(int));
+    int* ordem = (int*)malloc((nt > 0 ? nt : 1) * sizeof(int));
+    if (!linha || !ordem) { free(linha); free(ordem); return; }
+    montar_linhas(sim, linha);
+    for (int i = 0; i < nt; i++) ordem[linha[i]] = i;
+
+    for (int k = nt - 1; k >= 0; k--) {
+        int i = ordem[k];
+        fprintf(out, "%*s |", larg, sim->tarefas[i].nome);
+        for (int h = ini; h < fim; h++) {
+            const SnapshotSistema* s = sim->historico[h];
+            char ch = ' ';
+            if (i < s->qtde_tarefas) {
+                const TaskControlBlock* t = &s->snapshots[i].tcb;
+                if (t->estado == TASK_EXECUTANDO)
+                    ch = (t->cpu >= 0 && t->cpu < 10) ? (char)('0' + t->cpu) : '*';
+                else if (t->estado == TASK_PRONTO) ch = '.';
+                else if (t->estado == TASK_BLOQUEADO) ch = '#';
+            }
+            fputc(ch, out);
+        }
+        fputs("|\n", out);
+    }
+    free(linha);
+    free(ordem);
+
+    /* eixo: marca a cada 10 ticks */
+    fprintf(out, "%*s  ", larg, "");
+    for (int h = ini; h < fim; h++) fputc(h % 10 == 0 ? '|' : (h % 5 == 0 ? '+' : '-'), out);
+    fputc('\n', out);
+    fprintf(out, "%*s  ", larg, "t");
+    for (int h = ini; h < fim; ) {
+        if (h % 10 == 0) {
+            char num[16];
+            int n = snprintf(num, sizeof(num), "%d", h);
+            fputs(num, out);
+            h += n;
+        } else {
+            fputc(' ', out);
+            h++;
+        }
+    }
+    fputc('\n', out);
+
+    /* eventos do ultimo tick executado e do inicio do tick atual */
+    int algum = 0;
+    for (int e = 0; e < sim->qtde_eventos; e++) {
+        const EventoGantt* ev = &sim->eventos[e];
+        if (ev->tick < sim->tick - 1) continue;
+        if (!algum) fprintf(out, "Eventos recentes:");
+        algum = 1;
+        fprintf(out, " [t=%d %s", ev->tick, nome_evento(ev->tipo));
+        if (ev->recurso >= 0) fprintf(out, " %d", ev->recurso);
+        if (ev->id_tarefa >= 0 && ev->id_tarefa < nt)
+            fprintf(out, " %s", sim->tarefas[ev->id_tarefa].nome);
+        if (ev->cpu >= 0) fprintf(out, " CPU%d", ev->cpu);
+        fputc(']', out);
+    }
+    if (algum) fputc('\n', out);
 }
