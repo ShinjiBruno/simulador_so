@@ -55,4 +55,8 @@ clean:
 run: all
 	./$(TARGET)
 
-.PHONY: all prepare clean run
+# Roda os testes automatizados de test/ (Comando: make test)
+test: all
+	@bash test/run_tests.sh
+
+.PHONY: all prepare clean run test
